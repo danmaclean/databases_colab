@@ -1,5 +1,13 @@
 #!/usr/bin/env python
 
+# Stand-in for SRAtools fastq-dump on the course Colab. Fetches ready-made
+# fastq files for the three course runs from ENA instead of converting from SRA.
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 
 acc_to_read_count = {
     "SRR4434292": 399928, #genomic
@@ -7,35 +15,51 @@ acc_to_read_count = {
     "SRR3144643" : 9339062 #14h
 }
 
+# https rather than ftp: the ftp transfers stall and retry from Colab
 acc_to_file = {
-    "SRR3144708" : "ftp://ftp.sra.ebi.ac.uk/vol1/fastq/SRR314/008/SRR3144708/SRR3144708",
-    "SRR3144643" : "ftp://ftp.sra.ebi.ac.uk/vol1/fastq/SRR314/003/SRR3144643/SRR3144643",
-    "SRR4434292" : "ftp://ftp.sra.ebi.ac.uk/vol1/fastq/SRR443/002/SRR4434292/SRR4434292.fastq.gz"
+    "SRR3144708" : "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR314/008/SRR3144708/SRR3144708",
+    "SRR3144643" : "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR314/003/SRR3144643/SRR3144643",
+    "SRR4434292" : "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR443/002/SRR4434292/SRR4434292.fastq.gz"
 }
 
-import sys
-import subprocess
+WGET = ["wget", "--progress=dot:giga"]
+
+if len(sys.argv) < 2:
+    sys.exit("usage: fastq-dump <accession>")
 req = sys.argv[1]
 
 if not req in acc_to_read_count.keys():
     print("{} is not a recognised accession, please check your request". format(req))
+    sys.exit(1)
+
+if req == "SRR4434292":
+    if subprocess.call(WGET + ["-O", "SRR4434292.fastq.gz", acc_to_file[req]]) != 0:
+        sys.exit("Download failed for {}, please try again".format(req))
+    if subprocess.call(["gunzip", "-f", "SRR4434292.fastq.gz"]) != 0:
+        sys.exit("Could not uncompress the reads for {}".format(req))
 else:
-    if req == "SRR4434292":
-        cmd = ["wget", acc_to_file[req]]
-        subprocess.call(cmd)
-        cmd = ["gunzip", "-f", "SRR4434292.fastq.gz"]
-        subprocess.call(cmd)
-    else:
-        url1 = acc_to_file[req] + "_1.fastq.gz"
-        url2 = acc_to_file[req] + "_2.fastq.gz"
-        cmd = ["wget", url1]
-        subprocess.call(cmd)
-        cmd = ["wget", url2]
-        subprocess.call(cmd)
-        cmd = ["seqfu", "ilv", "-1", req + "_1.fastq.gz", "-2", req + "_2.fastq.gz", "-o", req + ".fastq"]
-        subprocess.call(cmd)
-        cmd = ['rm', req + "_1.fastq.gz", req + "_2.fastq.gz"]
-    message = '''Read {c} spots for {r}
+    # work in a temporary folder so we never touch read files the user
+    # has already downloaded themselves
+    tmp = tempfile.mkdtemp(prefix=req + "_", dir=".")
+    try:
+        f1 = os.path.join(tmp, req + "_1.fastq.gz")
+        f2 = os.path.join(tmp, req + "_2.fastq.gz")
+        print("Downloading forward and reverse reads for {} together, this can take 10 minutes or more".format(req))
+        sys.stdout.flush()
+        # fetch both files at the same time
+        downloads = [
+            subprocess.Popen(WGET + ["-O", f1, acc_to_file[req] + "_1.fastq.gz"]),
+            subprocess.Popen(WGET + ["-O", f2, acc_to_file[req] + "_2.fastq.gz"])
+        ]
+        codes = [d.wait() for d in downloads]
+        if any(c != 0 for c in codes):
+            sys.exit("Download failed for {}, please try again".format(req))
+        if subprocess.call(["seqfu", "ilv", "-1", f1, "-2", f2, "-o", req + ".fastq"]) != 0:
+            sys.exit("Could not combine the read files for {}".format(req))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+message = '''Read {c} spots for {r}
 Written {c} spots for {r}
-    '''.format(c=acc_to_read_count[req], r = req)
-    print(message)
+'''.format(c=acc_to_read_count[req], r = req)
+print(message)
