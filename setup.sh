@@ -49,6 +49,8 @@ echo "[3/3] Adding commands"
 for tool in $TOOLS; do
   cat > "$BIN/$tool" <<LAUNCHER
 #!/bin/sh
+# old pinned tools trip harmless syntax warnings on current Python; keep the output clean
+export PYTHONWARNINGS="ignore::SyntaxWarning"
 MAMBA_ROOT_PREFIX=/opt/micromamba exec $BIN/micromamba run --prefix $PREFIX $tool "\$@"
 LAUNCHER
   chmod 755 "$BIN/$tool"
@@ -62,6 +64,6 @@ done
 echo
 echo "Ready:"
 echo "  kallisto $(kallisto version | awk '{print $NF}')"
-echo "  prokka   $(prokka --version 2>&1 | awk '{print $NF}')"
-echo "  busco    $(busco --version 2>&1 | awk '{print $NF}')"
+echo "  prokka   $(prokka --version 2>&1 | tail -n 1 | awk '{print $NF}')"
+echo "  busco    $(busco --version 2>/dev/null | tail -n 1 | awk '{print $NF}')"
 echo "  seqfu    $(seqfu version 2>&1 | tail -1)"
