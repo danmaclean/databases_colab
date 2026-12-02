@@ -6,6 +6,7 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
+  - python=3.10   # BUSCO 5.4.2 does not run on Python 3.11 or later
   - kallisto
   - prokka
   - busco=5.4.2   # pinned: the book's odb10 lineage and answers were written against BUSCO 5

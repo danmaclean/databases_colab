@@ -21,7 +21,11 @@ TOOLS="kallisto prokka busco seqfu"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-if [ ! -x "$PREFIX/bin/kallisto" ] || [ ! -x "$PREFIX/bin/prokka" ] || [ ! -x "$PREFIX/bin/busco" ]; then
+curl -fsSL -o "$WORK/dbskills-linux-64.lock" "$BASE/dbskills-linux-64.lock"
+LOCK_SUM=$(sha256sum "$WORK/dbskills-linux-64.lock" | cut -d' ' -f1)
+
+# (Re)install unless this exact lock file is already installed
+if [ ! -f "$PREFIX/.lock-sha256" ] || [ "$(cat "$PREFIX/.lock-sha256")" != "$LOCK_SUM" ]; then
   echo "[1/3] Fetching micromamba $MM_VERSION"
   curl -fsSL -o "$WORK/micromamba" \
     "https://github.com/mamba-org/micromamba-releases/releases/download/$MM_VERSION/micromamba-linux-64"
@@ -29,7 +33,6 @@ if [ ! -x "$PREFIX/bin/kallisto" ] || [ ! -x "$PREFIX/bin/prokka" ] || [ ! -x "$
   install -m 755 "$WORK/micromamba" "$BIN/micromamba"
 
   echo "[2/3] Installing tools into $PREFIX (about 1.7 Gb to download, please wait)"
-  curl -fsSL -o "$WORK/dbskills-linux-64.lock" "$BASE/dbskills-linux-64.lock"
   rm -rf "$PREFIX"
   if ! MAMBA_ROOT_PREFIX=/opt/micromamba micromamba create --yes --quiet --prefix "$PREFIX" \
     --file "$WORK/dbskills-linux-64.lock" > "$WORK/install.log" 2>&1; then
@@ -37,6 +40,7 @@ if [ ! -x "$PREFIX/bin/kallisto" ] || [ ! -x "$PREFIX/bin/prokka" ] || [ ! -x "$
     echo "Tool installation failed (see above). Re-run this cell to try again." >&2
     exit 1
   fi
+  echo "$LOCK_SUM" > "$PREFIX/.lock-sha256"
   MAMBA_ROOT_PREFIX=/opt/micromamba micromamba clean --all --yes --quiet >/dev/null 2>&1 || true
 else
   echo "[1/3] Tools already installed in $PREFIX"
@@ -49,8 +53,6 @@ echo "[3/3] Adding commands"
 for tool in $TOOLS; do
   cat > "$BIN/$tool" <<LAUNCHER
 #!/bin/sh
-# old pinned tools trip harmless syntax warnings on current Python; keep the output clean
-export PYTHONWARNINGS="ignore::SyntaxWarning"
 MAMBA_ROOT_PREFIX=/opt/micromamba exec $BIN/micromamba run --prefix $PREFIX $tool "\$@"
 LAUNCHER
   chmod 755 "$BIN/$tool"
