@@ -1,0 +1,13 @@
+# Human-readable spec for the course Colab tools.
+# The Colab installs from dbskills-linux-64.lock, not from this file.
+# After editing this, regenerate the lock file with ./make-lock.sh
+name: dbskills
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.10   # BUSCO 5.4.2 does not run on Python 3.11 or later
+  - kallisto
+  - prokka
+  - busco=5.4.2   # pinned: the book's odb10 lineage and answers were written against BUSCO 5
+  - seqfu         # used by the fastq-dump stand-in
